@@ -91,6 +91,11 @@ class NodeSqliteAdapter implements SqliteDatabase {
 
   pragma(str: string, options?: { simple?: boolean }): any {
     const trimmed = str.trim();
+    // Reject characters that could escape the PRAGMA context (semicolons, comments,
+    // quotes). All legitimate callers pass simple `key = value` or bare `key` forms.
+    if (/[;'"\\]|--|\/\*/.test(trimmed)) {
+      throw new Error(`Invalid PRAGMA input: ${trimmed.slice(0, 80)}`);
+    }
     // Write pragma ("key = value"): node:sqlite is real SQLite, so every pragma
     // (WAL, mmap, synchronous, …) applies as-is.
     if (trimmed.includes('=')) {

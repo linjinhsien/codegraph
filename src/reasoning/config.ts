@@ -76,8 +76,9 @@ function readUserConfig(): Record<string, unknown> {
 }
 
 function writeUserConfig(cfg: Record<string, unknown>): void {
-  fs.mkdirSync(configDir(), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2) + '\n');
+  fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  try { fs.chmodSync(configPath(), 0o600); } catch { /* best-effort on platforms without POSIX modes */ }
 }
 
 /** The persisted offload block (empty object if none). */
