@@ -44,9 +44,9 @@ import {
 import {
   atomicWriteFileSync,
   getMcpServerConfig,
-  jsonDeepEqual,
   readJsonFile,
-  writeJsonFile,
+  writeJsonMcpEntry,
+  removeJsonMcpEntry,
 } from './shared';
 import {
   CODEGRAPH_SECTION_END,
@@ -108,7 +108,7 @@ class CursorTarget implements AgentTarget {
   install(loc: Location, _opts: InstallOptions): WriteResult {
     const files: WriteResult['files'] = [];
 
-    files.push(writeMcpEntry(loc));
+    files.push(writeJsonMcpEntry(mcpJsonPath(loc), buildCursorMcpConfig(loc)));
 
     // We no longer write `.cursor/rules/codegraph.mdc` — the codegraph
     // usage guidance ships in the MCP server's `initialize` response,
@@ -127,19 +127,7 @@ class CursorTarget implements AgentTarget {
 
   uninstall(loc: Location): WriteResult {
     const files: WriteResult['files'] = [];
-
-    const mcpPath = mcpJsonPath(loc);
-    const config = readJsonFile(mcpPath);
-    if (config.mcpServers?.codegraph) {
-      delete config.mcpServers.codegraph;
-      if (Object.keys(config.mcpServers).length === 0) {
-        delete config.mcpServers;
-      }
-      writeJsonFile(mcpPath, config);
-      files.push({ path: mcpPath, action: 'removed' });
-    } else {
-      files.push({ path: mcpPath, action: 'not-found' });
-    }
+    files.push(removeJsonMcpEntry(mcpJsonPath(loc)));
 
     if (loc === 'local') {
       files.push(removeRulesEntry());
@@ -172,22 +160,6 @@ function buildCursorMcpConfig(loc: Location): { type: string; command: string; a
   const base = getMcpServerConfig();
   const pathArg = loc === 'local' ? process.cwd() : '${workspaceFolder}';
   return { ...base, args: [...base.args, '--path', pathArg] };
-}
-
-function writeMcpEntry(loc: Location): WriteResult['files'][number] {
-  const file = mcpJsonPath(loc);
-  const existing = readJsonFile(file);
-  const before = existing.mcpServers?.codegraph;
-  const after = buildCursorMcpConfig(loc);
-
-  if (jsonDeepEqual(before, after)) {
-    return { path: file, action: 'unchanged' };
-  }
-  const action: 'created' | 'updated' = before ? 'updated' : (fs.existsSync(file) ? 'updated' : 'created');
-  if (!existing.mcpServers) existing.mcpServers = {};
-  existing.mcpServers.codegraph = after;
-  writeJsonFile(file, existing);
-  return { path: file, action };
 }
 
 /**

@@ -65,9 +65,9 @@ import {
   WriteResult,
 } from './types';
 import {
-  jsonDeepEqual,
   readJsonFile,
-  writeJsonFile,
+  writeJsonMcpEntry,
+  removeJsonMcpEntry,
 } from './shared';
 
 function unifiedConfigDir(): string {
@@ -180,7 +180,7 @@ class AntigravityTarget implements AgentTarget {
       };
     }
     const files: WriteResult['files'] = [];
-    files.push(writeMcpEntry());
+    files.push(writeJsonMcpEntry(preferredMcpConfigPath(), buildAntigravityEntry()));
     // If the user originally installed on the legacy path and Antigravity
     // has since migrated, strip the stale legacy entry so they don't
     // wind up with two competing codegraph configs.
@@ -231,25 +231,7 @@ class AntigravityTarget implements AgentTarget {
   }
 }
 
-function writeMcpEntry(): WriteResult['files'][number] {
-  const file = preferredMcpConfigPath();
-  const dir = path.dirname(file);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-  const existing = readJsonFile(file);
-  const before = existing.mcpServers?.codegraph;
-  const after = buildAntigravityEntry();
-
-  if (jsonDeepEqual(before, after)) {
-    return { path: file, action: 'unchanged' };
-  }
-  const action: 'created' | 'updated' =
-    before ? 'updated' : (fs.existsSync(file) ? 'updated' : 'created');
-  if (!existing.mcpServers) existing.mcpServers = {};
-  existing.mcpServers.codegraph = after;
-  writeJsonFile(file, existing);
-  return { path: file, action };
-}
 
 /**
  * Strip the codegraph entry from the legacy `~/.gemini/antigravity/mcp_config.json`
@@ -261,29 +243,12 @@ function writeMcpEntry(): WriteResult['files'][number] {
 function cleanupLegacyEntry(): WriteResult['files'][number] | null {
   if (preferredMcpConfigPath() !== unifiedMcpConfigPath()) return null;
   const legacy = legacyMcpConfigPath();
-  if (!fs.existsSync(legacy)) return null;
-  const config = readJsonFile(legacy);
-  if (!config.mcpServers?.codegraph) return null;
-  delete config.mcpServers.codegraph;
-  if (Object.keys(config.mcpServers).length === 0) {
-    delete config.mcpServers;
-  }
-  writeJsonFile(legacy, config);
-  return { path: legacy, action: 'removed' };
+  const result = removeJsonMcpEntry(legacy);
+  return result.action === 'removed' ? result : null;
 }
 
 function removeCodegraphFromFile(file: string): WriteResult['files'][number] {
-  if (!fs.existsSync(file)) return { path: file, action: 'not-found' };
-  const config = readJsonFile(file);
-  if (!config.mcpServers?.codegraph) return { path: file, action: 'not-found' };
-  delete config.mcpServers.codegraph;
-  if (Object.keys(config.mcpServers).length === 0) {
-    delete config.mcpServers;
-  }
-  // Leave a now-empty `{}` in place — Antigravity manages this file and
-  // a stray empty file is less surprising than a deletion.
-  writeJsonFile(file, config);
-  return { path: file, action: 'removed' };
+  return removeJsonMcpEntry(file);
 }
 
 export const antigravityTarget: AgentTarget = new AntigravityTarget();

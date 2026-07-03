@@ -35,9 +35,9 @@ import {
 } from './types';
 import {
   getMcpServerConfig,
-  jsonDeepEqual,
   readJsonFile,
-  writeJsonFile,
+  writeJsonMcpEntry,
+  removeJsonMcpEntry,
 } from './shared';
 
 function configDir(loc: Location): string {
@@ -73,7 +73,7 @@ class KiroTarget implements AgentTarget {
 
   install(loc: Location, _opts: InstallOptions): WriteResult {
     const files: WriteResult['files'] = [];
-    files.push(writeMcpEntry(loc));
+    files.push(writeJsonMcpEntry(mcpJsonPath(loc)));
 
     // The steering doc is no longer written — the codegraph usage
     // guidance ships in the MCP server's `initialize` response (issue
@@ -98,22 +98,8 @@ class KiroTarget implements AgentTarget {
 
   uninstall(loc: Location): WriteResult {
     const files: WriteResult['files'] = [];
-
-    const file = mcpJsonPath(loc);
-    const config = readJsonFile(file);
-    if (config.mcpServers?.codegraph) {
-      delete config.mcpServers.codegraph;
-      if (Object.keys(config.mcpServers).length === 0) {
-        delete config.mcpServers;
-      }
-      writeJsonFile(file, config);
-      files.push({ path: file, action: 'removed' });
-    } else {
-      files.push({ path: file, action: 'not-found' });
-    }
-
+    files.push(removeJsonMcpEntry(mcpJsonPath(loc)));
     files.push(removeSteeringEntry(loc));
-
     return { files };
   }
 
@@ -126,26 +112,6 @@ class KiroTarget implements AgentTarget {
   describePaths(loc: Location): string[] {
     return [mcpJsonPath(loc), steeringPath(loc)];
   }
-}
-
-function writeMcpEntry(loc: Location): WriteResult['files'][number] {
-  const file = mcpJsonPath(loc);
-  const dir = path.dirname(file);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-  const existing = readJsonFile(file);
-  const before = existing.mcpServers?.codegraph;
-  const after = getMcpServerConfig();
-
-  if (jsonDeepEqual(before, after)) {
-    return { path: file, action: 'unchanged' };
-  }
-  const action: 'created' | 'updated' =
-    before ? 'updated' : (fs.existsSync(file) ? 'updated' : 'created');
-  if (!existing.mcpServers) existing.mcpServers = {};
-  existing.mcpServers.codegraph = after;
-  writeJsonFile(file, existing);
-  return { path: file, action };
 }
 
 /**

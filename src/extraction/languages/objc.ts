@@ -1,5 +1,5 @@
 import type { Node as SyntaxNode } from 'web-tree-sitter';
-import { getChildByField, getNodeText } from '../tree-sitter-helpers';
+import { getChildByField, getNodeText, extractIncludeImport } from '../tree-sitter-helpers';
 import type { ExtractorContext, LanguageExtractor } from '../tree-sitter-types';
 
 function findCompoundStatement(node: SyntaxNode): SyntaxNode | null {
@@ -159,19 +159,5 @@ export const objcExtractor: LanguageExtractor = {
     ctx.popScope();
     return true;
   },
-  extractImport: (node, source) => {
-    const importText = source.substring(node.startIndex, node.endIndex).trim();
-    const systemLib = node.namedChildren.find((c: SyntaxNode) => c.type === 'system_lib_string');
-    if (systemLib) {
-      return { moduleName: getNodeText(systemLib, source).replace(/^<|>$/g, ''), signature: importText };
-    }
-    const stringLiteral = node.namedChildren.find((c: SyntaxNode) => c.type === 'string_literal');
-    if (stringLiteral) {
-      const stringContent = stringLiteral.namedChildren.find((c: SyntaxNode) => c.type === 'string_content');
-      if (stringContent) {
-        return { moduleName: getNodeText(stringContent, source), signature: importText };
-      }
-    }
-    return null;
-  },
+  extractImport: extractIncludeImport,
 };

@@ -194,6 +194,58 @@ export function upsertInstructionsEntry(file: string): { path: string; action: '
 }
 
 /**
+ * Write or update a codegraph MCP server entry in a JSON config file.
+ *
+ * Shared across all JSON-shaped targets (Claude, Gemini, Kiro, Antigravity).
+ * Handles: directory creation, idempotency (unchanged when byte-equal),
+ * created vs updated action reporting. The caller supplies the file path
+ * and the entry to write (defaults to `getMcpServerConfig()`).
+ */
+export function writeJsonMcpEntry(
+  file: string,
+  entry?: Record<string, unknown>,
+): { path: string; action: 'created' | 'updated' | 'unchanged' } {
+  const dir = path.dirname(file);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+  const existing = readJsonFile(file);
+  const before = existing.mcpServers?.codegraph;
+  const after = entry ?? getMcpServerConfig();
+
+  if (jsonDeepEqual(before, after)) {
+    return { path: file, action: 'unchanged' };
+  }
+  const action: 'created' | 'updated' =
+    before ? 'updated' : (fs.existsSync(file) ? 'updated' : 'created');
+  if (!existing.mcpServers) existing.mcpServers = {};
+  existing.mcpServers.codegraph = after;
+  writeJsonFile(file, existing);
+  return { path: file, action };
+}
+
+/**
+ * Remove the codegraph MCP server entry from a JSON config file.
+ *
+ * Shared across all JSON-shaped targets. Surgical: only the `codegraph`
+ * key under `mcpServers` is removed; sibling servers and unrelated keys
+ * are preserved. The empty `mcpServers` wrapper is pruned. Returns
+ * `removed` or `not-found`.
+ */
+export function removeJsonMcpEntry(
+  file: string,
+): { path: string; action: 'removed' | 'not-found' } {
+  if (!fs.existsSync(file)) return { path: file, action: 'not-found' };
+  const config = readJsonFile(file);
+  if (!config.mcpServers?.codegraph) return { path: file, action: 'not-found' };
+  delete config.mcpServers.codegraph;
+  if (Object.keys(config.mcpServers).length === 0) {
+    delete config.mcpServers;
+  }
+  writeJsonFile(file, config);
+  return { path: file, action: 'removed' };
+}
+
+/**
  * Inverse of `replaceOrAppendMarkedSection`. Strips the marker
  * block from `filePath` if present. If the file becomes empty after
  * removal, deletes the file entirely (matches the existing Claude

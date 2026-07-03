@@ -34,6 +34,8 @@ import {
   readJsonFile,
   removeMarkedSection,
   writeJsonFile,
+  writeJsonMcpEntry,
+  removeJsonMcpEntry,
   upsertInstructionsEntry,
 } from './shared';
 import {
@@ -147,18 +149,7 @@ class ClaudeCodeTarget implements AgentTarget {
     const files: WriteResult['files'] = [];
 
     // 1. MCP server entry
-    const mcpPath = mcpJsonPath(loc);
-    const config = readJsonFile(mcpPath);
-    if (config.mcpServers?.codegraph) {
-      delete config.mcpServers.codegraph;
-      if (Object.keys(config.mcpServers).length === 0) {
-        delete config.mcpServers;
-      }
-      writeJsonFile(mcpPath, config);
-      files.push({ path: mcpPath, action: 'removed' });
-    } else {
-      files.push({ path: mcpPath, action: 'not-found' });
-    }
+    files.push(removeJsonMcpEntry(mcpJsonPath(loc)));
 
     // 1b. Also strip the codegraph entry from a legacy ./.claude.json
     // so uninstall fully reverses a pre-#207 local install.
@@ -228,27 +219,7 @@ class ClaudeCodeTarget implements AgentTarget {
  * cause side effects callers don't expect.
  */
 export function writeMcpEntry(loc: Location): WriteResult['files'][number] {
-  const file = mcpJsonPath(loc);
-  const existing = readJsonFile(file);
-  const before = existing.mcpServers?.codegraph;
-  const after = getMcpServerConfig();
-
-  if (jsonDeepEqual(before, after)) {
-    // Already exactly what we'd write — preserve byte-identical file.
-    return { path: file, action: 'unchanged' };
-  }
-  // 'created' here means: the file itself did not exist before this
-  // write. A pre-existing MCP JSON file (`~/.claude.json` globally,
-  // `./.mcp.json` locally) containing other MCP servers (no
-  // `codegraph` key) is 'updated', not 'created' — we're adding an
-  // entry to a file that was already there. Codex uses a different
-  // idiom (empty-content => 'created') because its config.toml is
-  // ours alone to manage.
-  const action: 'created' | 'updated' = before ? 'updated' : (fs.existsSync(file) ? 'updated' : 'created');
-  if (!existing.mcpServers) existing.mcpServers = {};
-  existing.mcpServers.codegraph = after;
-  writeJsonFile(file, existing);
-  return { path: file, action };
+  return writeJsonMcpEntry(mcpJsonPath(loc));
 }
 
 /**
