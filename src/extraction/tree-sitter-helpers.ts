@@ -124,3 +124,105 @@ export function getPrecedingDocstring(node: SyntaxNode, source: string): string 
   // Strip each comment's syntax markers (language-aware), then join.
   return comments.map(cleanCommentMarkers).join('\n').trim();
 }
+
+/**
+ * Check whether a node has an immediate child (anonymous or named) of the
+ * given type. Covers the recurring `isAsync` / `isStatic` / `isConst` pattern
+ * used across language extractors where a modifier keyword is a direct child.
+ */
+export function hasChildOfType(node: SyntaxNode, type: string): boolean {
+  for (let i = 0; i < node.childCount; i++) {
+    const child = node.child(i);
+    if (child?.type === type) return true;
+  }
+  return false;
+}
+
+/**
+ * Walk the parent chain looking for an ancestor of `type`. Used by TS/JS
+ * `isExported` (look for `export_statement`) and by C++ `getVisibility`
+ * (look for `access_specifier`).
+ */
+export function hasAncestorOfType(node: SyntaxNode, type: string): boolean {
+  let current = node.parent;
+  while (current) {
+    if (current.type === type) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+/**
+ * Extract import info from a C-family `#include` directive. Handles both
+ * `<system_lib_string>` and `"string_literal"` forms. Shared across C, C++,
+ * and Objective-C extractors.
+ */
+export function extractIncludeImport(
+  node: SyntaxNode,
+  source: string,
+): { moduleName: string; signature: string } | null {
+  const importText = source.substring(node.startIndex, node.endIndex).trim();
+  const systemLib = node.namedChildren.find((c: SyntaxNode) => c.type === 'system_lib_string');
+  if (systemLib) {
+    return { moduleName: getNodeText(systemLib, source).replace(/^<|>$/g, ''), signature: importText };
+  }
+  const stringLiteral = node.namedChildren.find((c: SyntaxNode) => c.type === 'string_literal');
+  if (stringLiteral) {
+    const stringContent = stringLiteral.namedChildren.find((c: SyntaxNode) => c.type === 'string_content');
+    if (stringContent) {
+      return { moduleName: getNodeText(stringContent, source), signature: importText };
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve the body of a class field that holds an arrow function or function
+ * expression, including HOF wrappers like `throttle(() => {…})`. Shared
+ * between TypeScript (`public_field_definition`) and JavaScript
+ * (`field_definition`).
+ */
+export function resolveClassFieldBody(
+  node: SyntaxNode,
+  fieldType: string,
+  bodyField: string,
+): SyntaxNode | null {
+  if (node.type !== fieldType) return null;
+  for (let i = 0; i < node.namedChildCount; i++) {
+    const child = node.namedChild(i);
+    if (!child) continue;
+    if (child.type === 'arrow_function' || child.type === 'function_expression') {
+      return getChildByField(child, bodyField);
+    }
+    if (child.type === 'call_expression') {
+      const args = getChildByField(child, 'arguments');
+      if (args) {
+        for (let j = 0; j < args.namedChildCount; j++) {
+          const arg = args.namedChild(j);
+          if (arg && (arg.type === 'arrow_function' || arg.type === 'function_expression')) {
+            return getChildByField(arg, bodyField);
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Extract an ES-module import's module name from its `source` field.
+ * Shared between TypeScript and JavaScript extractors.
+ */
+export function extractEsModuleImport(
+  node: SyntaxNode,
+  source: string,
+): { moduleName: string; signature: string } | null {
+  const sourceField = node.childForFieldName('source');
+  if (sourceField) {
+    const moduleName = source.substring(sourceField.startIndex, sourceField.endIndex).replace(/['"]/g, '');
+    if (moduleName) {
+      return { moduleName, signature: source.substring(node.startIndex, node.endIndex).trim() };
+    }
+  }
+  return null;
+}
